@@ -1,0 +1,7 @@
+node_modules/
+notes/
+*.log
+research_notes/
+reports/
+.DS_Store
+POC.md

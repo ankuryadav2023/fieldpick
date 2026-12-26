@@ -1,0 +1,41 @@
+{
+  "name": "fieldpick",
+  "version": "0.1.0",
+  "description": "Put it in front of any MCP server so agents get only the fields they ask for, not the whole tool result.",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "agents",
+    "llm",
+    "tokens",
+    "context",
+    "json",
+    "proxy",
+    "claude",
+    "codex",
+    "cursor"
+  ],
+  "author": "Ankur Yadav",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "fieldpick": "bin/fieldpick.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test test/fieldpick.test.js",
+    "install-local": "npm pack --silent && npm install -g ./fieldpick-$npm_package_version.tgz && rm ./fieldpick-$npm_package_version.tgz",
+    "prepublishOnly": "npm test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ankuryadav2023/fieldpick.git"
+  }
+}
