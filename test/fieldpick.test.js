@@ -4,10 +4,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { pick, listPaths, parsePath, isPlainPath, isShortPath } from '../src/paths.js';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readFields, parseJsonText, pickResult, createHandlers, quoteForWindows, isBatchFile, windowsCommandLine, pipeLines } from '../src/proxy.js';
+import { readFields, parseJsonText, pickResult, createHandlers, quoteForWindows, isBatchFile, windowsCommandLine, windowsStart, pipeLines } from '../src/proxy.js';
 import { parse, stringify } from '../src/json.js';
 import { buildShape, formatShape, shapePaths, groupPaths, schemaPaths } from '../src/shape.js';
 import { ResultCache } from '../src/cache.js';
@@ -1163,4 +1163,33 @@ process.stdin.on('end', () => setTimeout(() => {
   // one call piped in with no tool list first: it is sent on before the server's input is closed
   const b = run(call);
   assert.deepEqual(JSON.parse(b.stdout.trim()), { jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text: '{"ok":true}' }] } });
+});
+
+test('on Windows a program is started directly, and a command with a space is kept whole', () => {
+  const onDisk = (files) => (file) => files.includes(file.replaceAll('/', '\\'));
+  const env = { PATH: 'C:\\node;C:\\bin', PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+  const node = 'C:\\Program Files\\nodejs\\node.exe';
+  // a program: no shell, so its path and arguments are passed on exactly as given
+  assert.deepEqual(windowsStart(node, ['a b', 'x&y']), { file: node, args: ['a b', 'x&y'], shell: false });
+  assert.deepEqual(windowsStart('uvx', ['a b'], env, onDisk(['C:\\bin\\uvx.EXE'])), { file: 'uvx', args: ['a b'], shell: false });
+  assert.equal(windowsStart('C:\\Program Files\\nodejs\\node', [], env, onDisk([node.replace('.exe', '.EXE')])).shell, false);
+  // a launcher, or a command that cannot be found: through the shell, with the command quoted when it needs it
+  assert.deepEqual(windowsStart('npx', ['-y', 'a b'], env, onDisk(['C:\\node\\npx.CMD'])), { file: 'npx -y ^^^"a^^^ b^^^"', args: [], shell: true });
+  assert.deepEqual(windowsStart('C:\\my tools\\run.cmd', ['a b']), { file: '"C:\\my tools\\run.cmd" ^^^"a^^^ b^^^"', args: [], shell: true });
+  assert.deepEqual(windowsStart('unknown', ['x'], env, onDisk([])), { file: 'unknown x', args: [], shell: true });
+});
+
+test('a server whose command has a space in its path starts and answers', { skip: process.platform !== 'win32' }, () => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'fieldpick-test-')), 'my tools');
+  mkdirSync(dir);
+  const program = join(dir, 'node.exe');
+  copyFileSync(process.execPath, program);
+  const launcher = join(dir, 'run server.cmd');
+  writeFileSync(launcher, `@"${process.execPath}" %*\r\n`);
+  const list = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n';
+  for (const command of [program, launcher]) {
+    const out = spawnSync(process.execPath, [bin, '--no-store', '--', command, fake], { encoding: 'utf8', input: list, timeout: 20000 });
+    const names = JSON.parse(out.stdout.trim().split('\n')[0]).result.tools.map((t) => t.name);
+    assert.ok(names.includes('list_tickets'), `${command}: ${out.stderr}`);
+  }
 });

@@ -157,8 +157,9 @@ small result, the result is passed whole, since it is probably a failure message
 - **Protocol:** works with servers and clients that use the `initialize` handshake (up to 2025-11-25)
   and with the handshake-free 2026-07-28 revision, including clients that call a tool without
   listing tools first.
-- **Systems:** macOS, Linux and Windows. On Windows the server command runs through `cmd.exe`, so
-  `npx`, `uvx` and other launchers work as written. Do not rely on `%NAME%` being expanded inside
+- **Systems:** macOS, Linux and Windows. On Windows a program (`.exe`) is started directly, and
+  launchers such as `npx` (`.cmd`, `.bat`) run through `cmd.exe`, so both work as written, also
+  when the path has a space in it. Do not rely on `%NAME%` being expanded inside
   an argument: put values the server needs in the `env` part of your config.
 - **Tool descriptions:** each tool's description grows by one or two sentences. A tool's
   `outputSchema` is turned into a list of paths in the description and then removed, because a

@@ -656,24 +656,45 @@ export function quoteForWindows(arg, { twice = false } = {}) {
   return twice ? out.replace(CMD_SPECIAL, '^$1') : out;
 }
 
-/** True when the command is a .cmd or .bat launcher, found the way Windows would find it. */
-export function isBatchFile(command, env = process.env, exists = existsSync) {
-  if (/\.(cmd|bat)$/i.test(command)) return true;
-  if (/\.(exe|com)$/i.test(command)) return false;
+/**
+ * The ending of the file Windows would run for this command (".exe", ".cmd", ...), found the way
+ * Windows finds it; undefined when nothing matches.
+ */
+function windowsEnding(command, env = process.env, exists = existsSync) {
+  const named = /\.(cmd|bat|exe|com)$/i.exec(command);
+  if (named) return named[0].toLowerCase();
   const endings = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean);
   const folders = /[\\/]/.test(command) ? [''] : ['.', ...(env.PATH || env.Path || '').split(';').filter(Boolean)];
   for (const folder of folders) {
     for (const ending of endings) {
-      if (exists(folder ? join(folder, command + ending) : command + ending)) return /^\.(cmd|bat)$/i.test(ending);
+      if (exists(folder ? join(folder, command + ending) : command + ending)) return ending.toLowerCase();
     }
   }
-  return false;
+  return undefined;
+}
+
+/** True when the command is a .cmd or .bat launcher, found the way Windows would find it. */
+export function isBatchFile(command, env, exists) {
+  return /^\.(cmd|bat)$/.test(windowsEnding(command, env, exists) || '');
 }
 
 /** The single line handed to cmd.exe to start the server. */
 export function windowsCommandLine(command, args, env, exists) {
   const twice = isBatchFile(command, env, exists);
-  return [command.replace(CMD_SPECIAL, '^$1'), ...args.map((a) => quoteForWindows(a, { twice }))].join(' ');
+  // A command with a space or a special character in it is quoted, or cmd.exe would cut it in two.
+  const first = /^[\w\-./\\:=@+]+$/.test(command) ? command : `"${command}"`;
+  return [first, ...args.map((a) => quoteForWindows(a, { twice }))].join(' ');
+}
+
+/**
+ * How the server is started on Windows. A real program (.exe, .com) is started directly, so
+ * cmd.exe never reads its path or arguments. Only .cmd and .bat launchers such as npx, and
+ * commands that cannot be found, go through cmd.exe.
+ */
+export function windowsStart(command, args, env, exists) {
+  const ending = windowsEnding(command, env, exists);
+  if (ending === '.exe' || ending === '.com') return { file: command, args, shell: false };
+  return { file: windowsCommandLine(command, args, env, exists), args: [], shell: true };
 }
 
 /**
@@ -689,7 +710,7 @@ function stopTree(child, isClosed, leave) {
     if (!isClosed()) leave();
   }, KILL_AFTER_MS + EXIT_AFTER_MS).unref();
   if (process.platform === 'win32') {
-    // The child is a shell there; killing it alone would leave the real server running.
+    // The child may be a shell there; killing it alone would leave the real server running.
     spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' }).on('error', () => child.kill());
     return;
   }
@@ -712,8 +733,9 @@ export function runProxy(command, args, options = {}) {
   const { stdin, stdout } = process;
   const { maxChars, skip, noStore = false } = options;
   const win = process.platform === 'win32';
+  const start = win ? windowsStart(command, args) : undefined;
   const child = win
-    ? spawn(windowsCommandLine(command, args), { stdio: ['pipe', 'pipe', 'inherit'], shell: true, windowsHide: true })
+    ? spawn(start.file, start.args, { stdio: ['pipe', 'pipe', 'inherit'], shell: start.shell, windowsHide: true })
     : spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], detached: true }); // detached: its own process group
   let closed = false; // true once the server and anything holding its output have gone
   let exitCode = 1; // the server's own, once it has one
